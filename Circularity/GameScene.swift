@@ -11,199 +11,268 @@ import SpriteKit
 import GameplayKit
 
 class GameScene: SKScene {
-    
+
+    // MARK: - State
+
+    enum State {
+        case ready      // laid out, waiting for the first tap
+        case playing    // cursor is orbiting
+        case ending     // level won / lost, ignoring taps until the next layout
+    }
+
+    // MARK: - Nodes
+
     var lock = SKShapeNode()
     var path = UIBezierPath()
     var cursor = SKShapeNode()
     var dot = SKShapeNode()
-    var actionRed = UIColor.red
-    
-    
-    
-    
-    
-    let zeroAngle: CGFloat = 0.0
-    
-    var didStart = false
-    var clockWise = Bool()
-    
-    var touched = false
-    
-    var gLevel = 1
-    var dots = 0
-    
+
     var gLevelLabel = SKLabelNode()
     var currentScoreLabel = SKLabelNode()
-    
-    
+    var bestLabel = SKLabelNode()
+
+    // MARK: - Geometry
+
+    let twoPi = CGFloat.pi * 2
+    var radius: CGFloat = 120
+    var ringWidth: CGFloat = 40
+    var center: CGPoint { return CGPoint(x: frame.width / 2, y: frame.height / 2) }
+
+    // MARK: - Game state
+
+    var state = State.ready
+    var cursorAngle: CGFloat = CGFloat.pi / 2     // starts at 12 o'clock
+    var direction: CGFloat = -1                   // -1 = clockwise, +1 = counter-clockwise
+    var dotAngle: CGFloat = 0
+    var dotInReach = false                        // cursor is currently over the dot
+    var lastTime: TimeInterval = 0
+
+    var gLevel = 1
+    var dots = 0
+
+    let bestLevelKey = "bestLevel"
+    var bestLevel: Int {
+        get { return UserDefaults.standard.integer(forKey: bestLevelKey) }
+        set { UserDefaults.standard.set(newValue, forKey: bestLevelKey) }
+    }
+
+    // Colors
+    let ringColor = SKColor.cyan
+    let accentColor = SKColor.purple
+    let winColor = SKColor(red: 46.0/255.0, green: 204.0/255.0, blue: 113.0/255.0, alpha: 1.0)
+    let loseColor = SKColor(red: 149.0/255.0, green: 165.0/255.0, blue: 166.0/255.0, alpha: 1.0)
+
+    // MARK: - Setup
+
     override func didMove(to view: SKView) {
         layoutGame()
     }
-    
+
     func layoutGame() {
         backgroundColor = SKColor.black
-        
-        path = UIBezierPath(arcCenter: CGPoint(x: self.frame.width/2, y: self.frame.height/2), radius: 120, startAngle: zeroAngle, endAngle: zeroAngle + CGFloat(Double.pi * 2), clockwise: true)
+
+        // Scale the board to the screen so iPhone and iPad both look right.
+        radius = min(frame.width, frame.height) * 0.32
+        ringWidth = radius / 3.0
+
+        state = .ready
+        cursorAngle = CGFloat.pi / 2
+        direction = -1
+        dotInReach = false
+
+        path = UIBezierPath(arcCenter: center, radius: radius, startAngle: 0, endAngle: twoPi, clockwise: true)
         lock = SKShapeNode(path: path.cgPath)
-        lock.strokeColor = SKColor.cyan
-        lock.lineWidth = 40.0
+        lock.strokeColor = ringColor
+        lock.lineWidth = ringWidth
         self.addChild(lock)
-        
-        cursor = SKShapeNode(rectOf: CGSize(width: 40.0 - 7.0, height: 7.0), cornerRadius: 3.5)
-        cursor.fillColor = SKColor.purple
-        cursor.position = CGPoint(x: self.frame.width/2, y: self.frame.height/2 + 120.0)
-        cursor.zRotation = 3.14 / 2
+
+        cursor = SKShapeNode(rectOf: CGSize(width: ringWidth - 7.0, height: 7.0), cornerRadius: 3.5)
+        cursor.fillColor = accentColor
         cursor.zPosition = 2.0
         self.addChild(cursor)
-        
-        gLevelLabel = SKLabelNode( fontNamed: "AvenirNext")
-        gLevelLabel.position = CGPoint(x: self.frame.width/2, y: self.frame.height/2 + self.frame.height/3)
-        gLevelLabel.fontColor = SKColor.cyan
+        positionCursor()
+
+        gLevelLabel = SKLabelNode(fontNamed: "AvenirNext")
+        gLevelLabel.position = CGPoint(x: center.x, y: center.y + radius + ringWidth + 50)
+        gLevelLabel.fontColor = ringColor
         gLevelLabel.text = "Level \(gLevel)"
-        
-        currentScoreLabel = SKLabelNode( fontNamed: "AvenirNext")
-        currentScoreLabel.position = CGPoint(x: self.frame.width/2, y: self.frame.height/2)
-        currentScoreLabel.fontColor = SKColor.cyan
-        currentScoreLabel.text = "GO !"
-        
-        
         self.addChild(gLevelLabel)
+
+        currentScoreLabel = SKLabelNode(fontNamed: "AvenirNext")
+        currentScoreLabel.position = center
+        currentScoreLabel.fontSize = 44
+        currentScoreLabel.verticalAlignmentMode = .center
+        currentScoreLabel.fontColor = ringColor
+        currentScoreLabel.text = "GO !"
         self.addChild(currentScoreLabel)
-        
+
+        bestLabel = SKLabelNode(fontNamed: "AvenirNext")
+        bestLabel.position = CGPoint(x: center.x, y: center.y - radius - ringWidth - 60)
+        bestLabel.fontSize = 18
+        bestLabel.fontColor = SKColor.darkGray
+        bestLabel.text = bestLevel > 0 ? "Best: Level \(bestLevel)" : ""
+        self.addChild(bestLabel)
+
         newDot()
     }
-    
+
+    // MARK: - Difficulty
+
+    /// Cursor speed in radians per second. Level 1 matches the original feel
+    /// (300 pt/s on a 120 pt radius = 2.5 rad/s) and ramps up gently to a cap.
+    func currentSpeed() -> CGFloat {
+        return min(2.5 + 0.12 * CGFloat(gLevel - 1), 4.5)
+    }
+
+    /// How far (radians) the cursor may be from the dot's center and still count as a hit.
+    func hitWindow() -> CGFloat {
+        return (15.0 + 3.5 + 4.0) / radius   // dot radius + half cursor thickness + a little grace
+    }
+
+    // MARK: - Touch handling
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        // called to init touches//
-        if !didStart {
-            currentScoreLabel.text = "\(gLevel - dots)"
-            firstRotation()
-            didStart = true
-            clockWise = true
-            } else{
-            dotWasTouched()
-            }
-        
-    }
-    //eventually copy this forumla to create increasing speed functions for further levels//
-    func firstRotation() {
-        let dx = cursor.position.x - self.frame.width / 2
-        let dy = cursor.position.y - self.frame.height / 2
-        
-        let radial = atan2(dy, dx)
-        
-        path = UIBezierPath(arcCenter: CGPoint(x: self.frame.width / 2, y: self.frame.height / 2), radius: 120, startAngle: radial, endAngle: radial + CGFloat(Double.pi * 2), clockwise: true)
-        let start = SKAction.follow(path.cgPath, asOffset: false, orientToPath: true, speed: 300)
-        cursor.run(SKAction.repeatForever(start).reversed())
-    }
-    
-    func runCounterRotation() {
-        let dx = cursor.position.x - self.frame.width / 2
-        let dy = cursor.position.y - self.frame.height / 2
-        
-        let radial = atan2(dy, dx)
-        path = UIBezierPath(arcCenter: CGPoint(x: self.frame.width / 2, y: self.frame.height / 2), radius: 120, startAngle: radial, endAngle: radial + CGFloat(Double.pi * 2), clockwise: true)
-        let start = SKAction.follow(path.cgPath, asOffset: false, orientToPath: true, speed: 275)
-        cursor.run(SKAction.repeatForever(start))
-        
-    }
-    
-    
-    func dotWasTouched() {
-        if touched == true {
-            touched = false
-            dots += 1
+        switch state {
+        case .ready:
+            state = .playing
             updateGLabel()
-            if dots >= gLevel {
-                didStart = false
-                completed()
-                return
-            }
-            dot.removeFromParent()
-            newDot()
-            if clockWise {
-                runCounterRotation()
-                clockWise = false
+        case .playing:
+            if dotInReach {
+                dotWasHit()
             } else {
-                firstRotation()
-                clockWise = true
+                gameIsOver()
             }
-                
-        } else {
-            didStart = false
-            touched = false
-            gameIsOver()
-            
+        case .ending:
+            break
         }
     }
-    
+
+    // MARK: - Dot logic
+
+    func dotWasHit() {
+        dots += 1
+        dotInReach = false
+        updateGLabel()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+
+        let hitDot = dot
+        hitDot.run(SKAction.sequence([
+            SKAction.group([
+                SKAction.scale(to: 1.8, duration: 0.15),
+                SKAction.fadeOut(withDuration: 0.15)
+            ]),
+            SKAction.removeFromParent()
+        ]))
+
+        if dots >= gLevel {
+            completed()
+            return
+        }
+
+        direction = -direction
+        newDot()
+    }
+
     func updateGLabel() {
         currentScoreLabel.text = "\(gLevel - dots)"
-        
-    // Random Comment Hello Emma//
     }
+
     func newDot() {
         dot = SKShapeNode(circleOfRadius: 15.0)
-        dot.fillColor = SKColor.purple
-        dot.strokeColor = SKColor.cyan
-        
-        let dx = cursor.position.x - self.frame.width / 2
-        let dy = cursor.position.y - self.frame.height / 2
-        
-        let radial = atan2(dy, dx)
-        
-        let startTempAngle = CGFloat.random(min: radial - 1.0, max: radial - 2.5)
-        let startTempPath = UIBezierPath(arcCenter: CGPoint(x: self.frame.width / 2, y: self.frame.height / 2), radius: 120, startAngle: startTempAngle, endAngle: startTempAngle + CGFloat(Double.pi * 2), clockwise: true)
-        
-        dot.position = startTempPath.currentPoint
-        
+        dot.fillColor = accentColor
+        dot.strokeColor = ringColor
+
+        // Place the next dot ahead of the cursor in the direction it is about to travel.
+        let offset = CGFloat.random(min: 1.0, max: 2.5)
+        dotAngle = cursorAngle + direction * offset
+        dot.position = point(at: dotAngle)
+
         self.addChild(dot)
     }
-    
+
+    // MARK: - Win / lose
+
     func completed() {
+        state = .ending
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
         cursor.removeFromParent()
         currentScoreLabel.text = "Great Work!!"
-        let actionRed = SKAction.colorize(with: UIColor(red: 46.0/255.0, green: 204.0/255.0, blue: 113.0/255.0, alpha: 1.0), colorBlendFactor: 1.0, duration: 0.25)
-        let actionBack = SKAction.wait(forDuration: 0.5)
-        self.scene?.run(SKAction.sequence([actionRed,actionBack]), completion: { () -> Void in
+        lock.strokeColor = winColor
+
+        // Save progress as soon as a level is cleared, not only on a loss.
+        if gLevel > bestLevel {
+            bestLevel = gLevel
+        }
+
+        let wait = SKAction.wait(forDuration: 0.75)
+        run(wait, completion: { [weak self] in
+            guard let self = self else { return }
             self.removeAllChildren()
-            self.clockWise = false
-            self.dots = 0
             self.gLevel += 1
+            self.dots = 0
             self.layoutGame()
         })
     }
-    
+
     func gameIsOver() {
+        state = .ending
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
         cursor.removeFromParent()
         currentScoreLabel.text = "Try Again"
-        let actionRed = SKAction.colorize(with: UIColor(red: 149.0/255.0, green: 165.0/255.0, blue: 166.0/255.0, alpha: 1.0), colorBlendFactor: 1.0, duration: 0.25)
-        let actionBack = SKAction.wait(forDuration: 0.75)
-        self.scene?.run(SKAction.sequence([actionRed,actionBack]), completion: { () -> Void in
+        lock.strokeColor = loseColor
+
+        // Level reached counts as the best once you have actually cleared the one before it.
+        let cleared = gLevel - 1
+        if cleared > bestLevel {
+            bestLevel = cleared
+        }
+
+        let wait = SKAction.wait(forDuration: 0.9)
+        run(wait, completion: { [weak self] in
+            guard let self = self else { return }
             self.removeAllChildren()
-            self.clockWise = false
             self.dots = 0
             self.layoutGame()
         })
     }
-    
-    
 
-    
+    // MARK: - Frame loop
+
     override func update(_ currentTime: CFTimeInterval) {
-        /* Called before each frame is rendered */
-        if didStart {
-            if cursor.intersects(dot) {
-                touched = true
-            } else {
-                if touched == true {
-                    if cursor.intersects(dot) {
-                    didStart = false
-                    touched = false
-                    gameIsOver()
-                }
-            }
+        defer { lastTime = currentTime }
+        guard state == .playing, lastTime > 0 else { return }
+
+        // Clamp dt so a hitch (or coming back from the background) can't teleport the cursor.
+        let dt = CGFloat(min(currentTime - lastTime, 1.0 / 20.0))
+        cursorAngle += direction * currentSpeed() * dt
+        // Keep the angle in (-2π, 2π) so it never drifts to huge values.
+        if cursorAngle > twoPi { cursorAngle -= twoPi }
+        if cursorAngle < -twoPi { cursorAngle += twoPi }
+        positionCursor()
+
+        // Hit detection by angle: much more reliable than node intersection at speed.
+        if angularDistance(cursorAngle, dotAngle) <= hitWindow() {
+            dotInReach = true
+        } else if dotInReach {
+            // The cursor slid past the dot without a tap.
+            gameIsOver()
         }
     }
-}
+
+    // MARK: - Helpers
+
+    func point(at angle: CGFloat) -> CGPoint {
+        return CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
+    }
+
+    func positionCursor() {
+        cursor.position = point(at: cursorAngle)
+        cursor.zRotation = cursorAngle   // long side of the bar stays along the radius
+    }
+
+    func angularDistance(_ a: CGFloat, _ b: CGFloat) -> CGFloat {
+        var d = abs(a - b).truncatingRemainder(dividingBy: twoPi)
+        if d > CGFloat.pi { d = twoPi - d }
+        return d
+    }
 }
