@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Circularity 2026 Elite Edition — zero-tracking, flow-preserving orbital timing game.",
+  "description": "Circularity 2026 Elite Edition \u2014 zero-tracking, flow-preserving orbital timing game.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -16,12 +16,12 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^8.7.2",
-    "@capacitor/ios": "^9.2.1",
+    "@capacitor/ios": "8.7.2",
     "@types/node": "^26.6.12",
     "typescript": "^5.7.3",
     "vite": "^6.2.0"
   },
   "dependencies": {
-    "@capacitor/core": "^9.2.1"
+    "@capacitor/core": "8.7.2"
   }
 }
