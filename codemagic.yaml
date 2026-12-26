@@ -50,7 +50,8 @@ workflows:
       - name: Increment build number
         script: |
           cd "$CM_BUILD_DIR/web/ios/App"
-          LATEST_BUILD=$(app-store-connect get-latest-testflight-build-number "$BUNDLE_ID" || echo 0)
+          LATEST_BUILD=$(app-store-connect get-latest-testflight-build-number 6852295685 | tr -dc "0-9")
+          LATEST_BUILD=${LATEST_BUILD:-0}
           NEXT_BUILD=$((LATEST_BUILD + 1))
           agvtool new-version -all "$NEXT_BUILD"
       - name: Build signed IPA for TestFlight
