@@ -1,0 +1,27 @@
+{
+  "name": "circularity-2026",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Circularity 2026 Elite Edition — zero-tracking, flow-preserving orbital timing game.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "ios:sync": "npm run build && npx cap sync ios",
+    "preview": "vite preview --port 4173 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/unit/*.test.ts",
+    "test:e2e": "echo \"E2E tests live in tests/e2e/ (run via E2E harness)\"",
+    "audit:privacy": "node --input-type=module -e \"import fs from 'node:fs'; import path from 'node:path'; const html = fs.readFileSync('index.html', 'utf8'); if (!html.includes(\\\"connect-src 'none'\\\")) { console.error('FAIL: Missing strict CSP connect-src none in index.html'); process.exit(1); } function walk(d) { if (!fs.existsSync(d)) return []; const out = []; for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) out.push(...walk(f)); else if (/\\.(ts|js|html|css)$/.test(e.name)) out.push(f); } return out; } const badNet = /(fetch\\s*\\(|XMLHttpRequest|sendBeacon|document\\.cookie|gtag\\(|google-analytics|fonts\\.googleapis|fonts\\.gstatic|admob|stripe\\.com\\/v3)/i; const badCore = /\\b(window|document|AudioContext|webkitAudioContext|localStorage|sessionStorage|navigator|HTMLElement|HTMLCanvasElement)\\b/; const issues = []; for (const f of ['index.html', ...walk('src')]) { const lines = fs.readFileSync(f, 'utf8').split('\\n'); lines.forEach((l, i) => { if (badNet.test(l)) issues.push(f + ':' + (i + 1) + ': forbidden network/tracking token -> ' + l.trim()); }); } const sw = fs.readFileSync('public/sw.js', 'utf8'); if (/https?:\\/\\//i.test(sw)) issues.push('public/sw.js: contains external URL'); for (const f of walk('src/core')) { const lines = fs.readFileSync(f, 'utf8').split('\\n'); lines.forEach((l, i) => { if (!/^\\s*(\\/\\/|\\*|\\/\\*)/.test(l) && badCore.test(l)) issues.push(f + ':' + (i + 1) + ': forbidden DOM/browser global in core -> ' + l.trim()); }); } if (issues.length) { console.error('PRIVACY/PURITY AUDIT FAILED:\\n' + issues.join('\\n')); process.exit(1); } console.log('Privacy & core-purity audit passed.');\""
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
+    "@capacitor/ios": "^9.2.1",
+    "@types/node": "^26.6.12",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.2.1"
+  }
+}

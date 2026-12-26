@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Circularity rainbow ring icon">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="65%">
+      <stop offset="0%" stop-color="#11162A" />
+      <stop offset="100%" stop-color="#07080F" />
+    </radialGradient>
+    <linearGradient id="ringA" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="30%" stop-color="#6366F1" />
+      <stop offset="60%" stop-color="#EC4899" />
+      <stop offset="85%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+    <linearGradient id="ringB" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="50%" stop-color="#C084FC" />
+      <stop offset="100%" stop-color="#FBBF24" />
+    </linearGradient>
+    <filter id="glow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="12" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <circle cx="256" cy="256" r="158" fill="none" stroke="#1E293B" stroke-width="50" opacity="0.55" />
+  <circle cx="256" cy="256" r="158" fill="none" stroke="url(#ringA)" stroke-width="38" filter="url(#glow)" />
+  <circle cx="256" cy="256" r="158" fill="none" stroke="url(#ringB)" stroke-width="10" opacity="0.7" />
+  <!-- Target prism dot at 42 degrees -->
+  <g transform="translate(362 139)">
+    <circle r="24" fill="#F8FAFC" opacity="0.22" />
+    <circle r="15" fill="#FDE68A" stroke="#FFFFFF" stroke-width="3" />
+  </g>
+  <!-- Radial cursor bar at top -->
+  <rect x="249" y="72" width="14" height="52" rx="7" fill="#FFFFFF" filter="url(#glow)" />
+</svg>

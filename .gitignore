@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+web/node_modules/
+
+# Build outputs
+dist/
+web/dist/
+*.tsbuildinfo
+
+# Logs & local caches
+*.log
+npm-debug.log*
+.cache/
+.vite/
+
+# Test outputs
+coverage/
+test-results/
+playwright-report/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Local env files
+.env
+.env.local
+.env.*.local
+
+# Internal agent state
+.agents/
+
+# iOS / Capacitor build outputs
+web/ios/App/Pods/
+web/ios/App/build/
+web/ios/DerivedData/
+*.ipa
+*.dSYM.zip
+*.xcarchive/
+

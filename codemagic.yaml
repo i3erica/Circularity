@@ -1,0 +1,70 @@
+workflows:
+  ios-testflight:
+    name: Circularity 2026 — iOS TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      # Configure an App Store Connect API key integration named "app_store_connect"
+      # in Codemagic (Team settings -> Integrations -> Developer Portal).
+      app_store_connect: app_store_connect
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.i3erica.circularity
+      vars:
+        XCODE_PROJECT: "web/ios/App/App.xcodeproj"
+        XCODE_SCHEME: "App"
+        BUNDLE_ID: "com.i3erica.circularity"
+      node: 22
+      xcode: latest
+    triggering:
+      events:
+        - push
+        - tag
+      branch_patterns:
+        - pattern: master
+          include: true
+          source: true
+      tag_patterns:
+        - pattern: "v*"
+          include: true
+    scripts:
+      - name: Install web dependencies
+        script: |
+          cd web
+          npm ci
+      - name: Typecheck, unit test, and privacy audit
+        script: |
+          cd web
+          npm run typecheck
+          npm test
+          npm run audit:privacy
+      - name: Build web bundle and sync Capacitor iOS
+        script: |
+          cd web
+          npm run build
+          npx cap sync ios
+      - name: Set up code signing on Xcode project
+        script: |
+          xcode-project use-profiles --project "$CM_BUILD_DIR/$XCODE_PROJECT"
+      - name: Increment build number
+        script: |
+          cd "$CM_BUILD_DIR/web/ios/App"
+          LATEST_BUILD=$(app-store-connect get-latest-testflight-build-number "$BUNDLE_ID" || echo 0)
+          NEXT_BUILD=$((LATEST_BUILD + 1))
+          agvtool new-version -all "$NEXT_BUILD"
+      - name: Build signed IPA for TestFlight
+        script: |
+          xcode-project build-ipa \
+            --project "$CM_BUILD_DIR/$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.app
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        expire_build_submitted_for_review: false
