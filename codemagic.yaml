@@ -53,6 +53,16 @@ workflows:
           LATEST_BUILD=$(app-store-connect get-latest-testflight-build-number "$BUNDLE_ID" || echo 0)
           NEXT_BUILD=$((LATEST_BUILD + 1))
           agvtool new-version -all "$NEXT_BUILD"
+      - name: Diagnose xcodebuild settings failure (temporary)
+        script: |
+          set +e
+          cd "$CM_BUILD_DIR/web/ios/App"
+          xcodebuild -project App.xcodeproj -list
+          echo "---- showBuildSettings ----"
+          xcodebuild -project App.xcodeproj -scheme App -showBuildSettings > /tmp/sbs.txt 2>&1
+          echo "xcodebuild exit: $?"
+          tail -100 /tmp/sbs.txt
+          exit 0
       - name: Build signed IPA for TestFlight
         script: |
           xcode-project build-ipa \
