@@ -209,13 +209,38 @@ export function createRenderer(canvas: HTMLCanvasElement): GameRenderer {
     ctx.restore();
   };
 
+  const applyAlphaToColor = (color: string, alpha: number): string => {
+    const a = clamp(alpha, 0, 1);
+    const trimmed = color.trim();
+    if (trimmed.startsWith('#')) {
+      const hex = trimmed.slice(1);
+      if (hex.length === 3 || hex.length === 4) {
+        const r = parseInt(hex[0] + hex[0], 16);
+        const g = parseInt(hex[1] + hex[1], 16);
+        const b = parseInt(hex[2] + hex[2], 16);
+        return `rgba(${r}, ${g}, ${b}, ${a})`;
+      }
+      if (hex.length === 6 || hex.length === 8) {
+        const r = parseInt(hex.slice(0, 2), 16);
+        const g = parseInt(hex.slice(2, 4), 16);
+        const b = parseInt(hex.slice(4, 6), 16);
+        return `rgba(${r}, ${g}, ${b}, ${a})`;
+      }
+    }
+    const rgbMatch = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*[\d.]+)?\s*\)$/i.exec(trimmed);
+    if (rgbMatch) {
+      return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${a})`;
+    }
+    return trimmed;
+  };
+
   const getRingAccentColor = (alpha = 1): string => {
     if (theme.prismHueShift) {
       const hue = (visualTime * 28) % 360;
-      return `hsla(${hue.toFixed(1)}, 90%, 66%, ${alpha})`;
+      return `hsla(${hue.toFixed(1)}, 90%, 66%, ${clamp(alpha, 0, 1)})`;
     }
     if (alpha >= 0.999) return theme.ringGlow;
-    return theme.ringGlow;
+    return applyAlphaToColor(theme.ringGlow, alpha);
   };
 
   const drawRingTrack = (state: GameState, ringR: number): void => {

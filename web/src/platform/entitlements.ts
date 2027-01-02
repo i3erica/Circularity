@@ -34,6 +34,7 @@ export interface EntitlementService {
   isTrailUnlocked(id: TrailId): boolean;
   isAudioPackUnlocked(id: AudioPackId): boolean;
   activateKey(key: string): ActivationResult;
+  grantStoreEntitlement(productId?: string): void;
   setPreviewMode(enabled: boolean): void;
   resetEntitlements(): void;
   getStatus(): EntitlementStatus;
@@ -154,6 +155,17 @@ export function createEntitlementService(options?: {
       };
       persist();
       return { ok: true };
+    },
+
+    grantStoreEntitlement(productId?: string): void {
+      state = {
+        version: 1,
+        supporter: true,
+        previewMode: false,
+        activatedAt: state.activatedAt ?? new Date().toISOString(),
+        ...(productId ? { keyHash: `sk:${productId.slice(-12)}` } : {}),
+      };
+      persist();
     },
 
     setPreviewMode(enabled: boolean): void {

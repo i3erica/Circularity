@@ -18,15 +18,23 @@ import {
 import { createRenderer, getTheme } from './render/index.ts';
 import { createAudioEngine } from './audio/index.ts';
 import {
+  checkStoreKitEntitlements,
   copyTextToClipboard,
   createEntitlementService,
   createHapticsAdapter,
   exportStatsCsv,
   exportStatsJson,
+  FALLBACK_STOREKIT_PRODUCTS,
+  isNativeIos,
+  listenStoreKitEntitlements,
   loadPersistedState,
+  loadStoreKitProducts,
+  purchaseStoreKitProduct,
+  restoreStoreKitPurchases,
   savePersistedState,
   type AccessibilitySettings,
   type AudioSettings,
+  type StoreKitProduct,
 } from './platform/index.ts';
 import { createDrawer, createHud } from './ui/index.ts';
 
@@ -68,6 +76,11 @@ function bootstrap(): void {
 
   const persisted = loadPersistedState();
   const entitlements = createEntitlementService();
+  const iosNative = isNativeIos();
+  let storeProducts: StoreKitProduct[] = iosNative
+    ? [...FALLBACK_STOREKIT_PRODUCTS]
+    : [];
+  let storeBusy = false;
 
   // Respect OS reduced-motion preference as initial default if user hasn't toggled.
   if (
@@ -232,6 +245,9 @@ function bootstrap(): void {
       accessibility: persisted.accessibility,
       entitlements,
       stats: persisted.stats,
+      ...(iosNative
+        ? { iosStore: { products: storeProducts, busy: storeBusy } }
+        : {}),
     });
   };
 
@@ -390,6 +406,33 @@ function bootstrap(): void {
       syncUi();
       return res;
     },
+    onStorePurchase: async (productId) => {
+      storeBusy = true;
+      syncUi();
+      const res = await purchaseStoreKitProduct(productId);
+      storeBusy = false;
+      if (res.supporter) {
+        entitlements.grantStoreEntitlement(res.productId ?? productId);
+        persisted.selectedTheme = activeTheme;
+        persisted.selectedTrail = activeTrail;
+        persisted.selectedAudioPack = activeAudioPack;
+        persist();
+      }
+      syncUi();
+      return res;
+    },
+    onStoreRestore: async () => {
+      storeBusy = true;
+      syncUi();
+      const res = await restoreStoreKitPurchases();
+      storeBusy = false;
+      if (res.ok && res.supporter) {
+        entitlements.grantStoreEntitlement(res.activeProductIds[0]);
+        persist();
+      }
+      syncUi();
+      return res;
+    },
     onTogglePreviewMode: (enabled) => {
       entitlements.setPreviewMode(enabled);
       syncUi();
@@ -511,9 +554,39 @@ function bootstrap(): void {
   syncUi();
   rafId = window.requestAnimationFrame(loop);
 
+  let stopStoreListener: (() => void) | null = null;
+  if (iosNative) {
+    void loadStoreKitProducts().then((products) => {
+      if (products.length > 0) {
+        storeProducts = products;
+        syncUi();
+      }
+    });
+    void checkStoreKitEntitlements().then((res) => {
+      if (res.supporter) {
+        entitlements.grantStoreEntitlement(res.activeProductIds[0]);
+        persist();
+        syncUi();
+      }
+    });
+    void listenStoreKitEntitlements((res) => {
+      if (res.supporter) {
+        entitlements.grantStoreEntitlement(res.activeProductIds[0]);
+        persist();
+        syncUi();
+      }
+    }).then((unsub) => {
+      stopStoreListener = unsub;
+    });
+  }
+
   window.addEventListener(
     'pagehide',
     () => {
+      if (stopStoreListener) {
+        stopStoreListener();
+        stopStoreListener = null;
+      }
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
         rafId = null;

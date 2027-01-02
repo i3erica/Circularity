@@ -762,3 +762,9 @@ input:focus-visible {
   transition: none !important;
   animation: none !important;
 }
+
+.supporter-store {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

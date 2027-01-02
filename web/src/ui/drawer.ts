@@ -12,6 +12,10 @@ import type {
   AudioSettings,
 } from '../platform/storage.ts';
 import type { EntitlementService } from '../platform/entitlements.ts';
+import type {
+  StoreKitProduct,
+  StoreKitPurchaseResult,
+} from '../platform/storekit.ts';
 
 const MODE_META: Record<GameMode, { name: string; tag: string }> = {
   classic: { name: 'Classic', tag: 'Countdown levels, reverse on hit' },
@@ -32,6 +36,10 @@ export interface DrawerViewModel {
   accessibility: AccessibilitySettings;
   entitlements: EntitlementService;
   stats: { totalGames: number; totalHits: number; totalPerfects: number };
+  iosStore?: {
+    products: readonly StoreKitProduct[];
+    busy: boolean;
+  };
 }
 
 export interface DrawerCallbacks {
@@ -43,6 +51,8 @@ export interface DrawerCallbacks {
   onChangeAudio: (next: Partial<AudioSettings>) => void;
   onChangeAccessibility: (next: Partial<AccessibilitySettings>) => void;
   onActivateKey: (key: string) => { ok: boolean; error?: string };
+  onStorePurchase?: (productId: string) => Promise<StoreKitPurchaseResult>;
+  onStoreRestore?: () => Promise<{ ok: boolean; supporter: boolean; error?: string }>;
   onTogglePreviewMode: (enabled: boolean) => void;
   onResetEntitlements: () => void;
   onCopyDailyShare: () => Promise<boolean>;
@@ -482,9 +492,79 @@ export function createDrawer(
   exportCsvBtn.addEventListener('click', () => callbacks.onExportCsv());
   exportRow.append(exportJsonBtn, exportCsvBtn);
 
+  // Native iOS StoreKit 2 container (hidden on Web/PWA; replaces external checkout & license key for App Store compliance)
+  const storeBox = document.createElement('div');
+  storeBox.className = 'supporter-store';
+  storeBox.hidden = true;
+  storeBox.dataset.testid = 'storekit-section';
+
+  const storeProductsList = document.createElement('div');
+  storeProductsList.className = 'option-grid';
+  let renderedProductKey = '';
+
+  const storeFeedback = document.createElement('p');
+  storeFeedback.className = 'feedback';
+  storeFeedback.setAttribute('aria-live', 'polite');
+
+  const storeRestoreRow = document.createElement('div');
+  storeRestoreRow.className = 'btn-row';
+  const restoreBtn = document.createElement('button');
+  restoreBtn.type = 'button';
+  restoreBtn.className = 'btn';
+  restoreBtn.textContent = 'Restore Purchases';
+  restoreBtn.addEventListener('click', () => {
+    if (!callbacks.onStoreRestore) return;
+    storeFeedback.className = 'feedback';
+    storeFeedback.textContent = 'Checking App Store receipts…';
+    void callbacks.onStoreRestore().then((res) => {
+      if (res.ok && res.supporter) {
+        storeFeedback.className = 'feedback feedback--ok';
+        storeFeedback.textContent = 'Supporter access restored. Thank you!';
+      } else if (res.ok) {
+        storeFeedback.className = 'feedback';
+        storeFeedback.textContent = 'No active Supporter purchases found.';
+      } else {
+        storeFeedback.className = 'feedback feedback--error';
+        storeFeedback.textContent = res.error ?? 'Unable to restore purchases.';
+      }
+    });
+  });
+  storeRestoreRow.appendChild(restoreBtn);
+
+  const storeLegal = document.createElement('p');
+  storeLegal.className = 'drawer-section__tag option-card__tag';
+  storeLegal.textContent =
+    'Subscriptions auto-renew unless cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in iOS Settings → Apple Account → Subscriptions. Zero data collected.';
+
+  const storeLegalLinks = document.createElement('div');
+  storeLegalLinks.className = 'btn-row';
+  const termsLink = document.createElement('a');
+  termsLink.className = 'btn';
+  termsLink.href =
+    'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
+  termsLink.target = '_blank';
+  termsLink.rel = 'noopener noreferrer';
+  termsLink.textContent = 'Terms (EULA)';
+  const privacyLink = document.createElement('a');
+  privacyLink.className = 'btn';
+  privacyLink.href = 'https://github.com/i3erica/Circularity/blob/master/PRIVACY_POLICY.md';
+  privacyLink.target = '_blank';
+  privacyLink.rel = 'noopener noreferrer';
+  privacyLink.textContent = 'Privacy Policy';
+  storeLegalLinks.append(termsLink, privacyLink);
+
+  storeBox.append(
+    storeProductsList,
+    storeRestoreRow,
+    storeFeedback,
+    storeLegal,
+    storeLegalLinks,
+  );
+
   supporterBox.append(
     copy,
     dedication,
+    storeBox,
     licenseForm,
     licenseFeedback,
     previewToggle.row,
@@ -543,6 +623,77 @@ export function createDrawer(
       }
       previewToggle.input.checked = entStatus.previewMode;
       resetBtn.hidden = !entStatus.supporter && !entStatus.previewMode;
+
+      // Toggle native iOS StoreKit 2 UI vs web offline key / external checkout
+      const isIosStore = Boolean(vm.iosStore);
+      storeBox.hidden = !isIosStore;
+      licenseForm.hidden = isIosStore;
+      licenseFeedback.hidden = isIosStore;
+      checkoutLink.hidden = isIosStore;
+      previewToggle.row.hidden = isIosStore;
+
+      if (vm.iosStore) {
+        const key = vm.iosStore.products
+          .map((p) => `${p.id}:${p.displayPrice}`)
+          .join('|');
+        if (key !== renderedProductKey) {
+          renderedProductKey = key;
+          storeProductsList.innerHTML = '';
+          for (const product of vm.iosStore.products) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'option-card';
+            btn.disabled = vm.iosStore.busy || entStatus.supporter;
+
+            const top = document.createElement('div');
+            top.className = 'option-card__top';
+            const title = document.createElement('span');
+            title.className = 'option-card__name';
+            title.textContent = product.displayName;
+            const price = document.createElement('span');
+            price.className = 'badge badge--active tabular';
+            price.textContent = entStatus.supporter
+              ? 'Unlocked'
+              : product.displayPrice;
+            top.append(title, price);
+
+            const desc = document.createElement('span');
+            desc.className = 'option-card__tag';
+            desc.textContent = product.description;
+
+            btn.append(top, desc);
+            btn.addEventListener('click', () => {
+              if (!callbacks.onStorePurchase) return;
+              storeFeedback.className = 'feedback';
+              storeFeedback.textContent = 'Opening App Store…';
+              void callbacks.onStorePurchase(product.id).then((res) => {
+                if (res.status === 'purchased' && res.supporter) {
+                  storeFeedback.className = 'feedback feedback--ok';
+                  storeFeedback.textContent =
+                    'Supporter unlocked! All themes, trails, and audio packs are yours.';
+                } else if (res.status === 'pending') {
+                  storeFeedback.className = 'feedback';
+                  storeFeedback.textContent =
+                    'Purchase is pending approval. It will unlock automatically once approved.';
+                } else if (res.status === 'cancelled') {
+                  storeFeedback.className = 'feedback';
+                  storeFeedback.textContent = '';
+                } else {
+                  storeFeedback.className = 'feedback feedback--error';
+                  storeFeedback.textContent =
+                    res.error ?? 'Could not complete purchase.';
+                }
+              });
+            });
+            storeProductsList.appendChild(btn);
+          }
+        } else {
+          for (const el of Array.from(storeProductsList.querySelectorAll('button'))) {
+            el.disabled = vm.iosStore.busy || entStatus.supporter;
+          }
+        }
+        restoreBtn.disabled = vm.iosStore.busy;
+      }
 
       // Themes
       for (const [id, entry] of themeButtons) {
